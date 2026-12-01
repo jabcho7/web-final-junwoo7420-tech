@@ -9,22 +9,40 @@ const liked = loadLiked();
 // board.js : 상영 중 목록 불러오기(기본형)
 async function loadNowPlaying() {
   const board = document.getElementById("board");
+  if (!board) return;
   setState(board, "loading", "영화 목록을 불러오는 중입니다.");
   try {
     const data = await fetchJSON(tmdbUrl("movie/now_playing", { region: "KR" }));
     setState(board, "done", "");
     movies = data.results.map(toMovie);
-    renderCards(movies);   // 0건이면 #3의 빈 결과 문구
+    renderCards(getView());   // 0건이면 #3의 빈 결과 문구
   } catch (err) {
     setState(board, "error", "목록을 불러오지 못했습니다(" + err.message + ")");
   }
 }
 loadNowPlaying();
 
+function sortBy(list, key, desc) {
+  const sign = desc ? -1 : 1;
+  return [...list].sort((a, b) => {
+    if (typeof a[key] === "string") {
+      return a[key].localeCompare(b[key]) * sign;
+    }
+    return (a[key] - b[key]) * sign;
+  });
+}
+
+function getView() {
+  const sortEl = document.getElementById("sort");
+  const key = sortEl ? sortEl.value : "rating";
+  return sortBy(movies, key, key !== "title");
+}
+
 // TODO 필수 1: 이 renderCards를 #3의 renderCards로 바꾸기(평점 배지, 대체 표지, ♥ 버튼. 맨 아래 바꿔야 하는 4 곳)
 // renderCards : 영화 배열 ⇒ 보드에 간단한 카드를 그림(반환값 없음). #3의 renderCards로 바꿀 자리입니다
 function renderCards(list) {
   const board = document.getElementById("board");
+  if (!board) return;
   board.innerHTML = "";
   for (const m of list) {
     const card = document.createElement("article");
@@ -66,31 +84,66 @@ function renderCards(list) {
 }
 
 // TODO 필수 2: 검색창에서 Enter를 치면 tmdbUrl("search/movie", { query: 검색어 })로 다시 불러와 그리기
-// TODO 필수 3: #2의 sortBy와 #3의 getView로 정렬 2가지 이상(검색 결과에도 적용)
-// TODO 필수 5: #3의 찜(보드 클릭 리스너 하나)을 loadLiked, saveLiked와 영화 id로 옮기고 찜 모두 지우기 버튼
-document.getElementById("clearLiked")?.addEventListener("click", () => {
-  liked.splice(0, liked.length);
-  saveLiked(liked);
-  renderCards(movies);
-});
-
-document.getElementById("board").addEventListener("click", (e) => {
-  const card = e.target.closest(".card");
-  if (!card) return;
-  const id = Number(card.getAttribute("data-id"));
-  if (e.target.closest(".like")) {
-    const i = liked.indexOf(id);
-    if (i === -1) {
-      liked.push(id);
-    } else {
-      liked.splice(i, 1);
+const searchInput = document.getElementById("q");
+if (searchInput) {
+  searchInput.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter") return;
+    const keyword = e.target.value.trim();
+    const board = document.getElementById("board");
+    if (!board) return;
+    setState(board, "loading", "영화 목록을 불러오는 중입니다.");
+    try {
+      const url = keyword
+        ? tmdbUrl("search/movie", { query: keyword })
+        : tmdbUrl("movie/now_playing", { region: "KR" });
+      const data = await fetchJSON(url);
+      setState(board, "done", "");
+      movies = data.results.map(toMovie);
+      renderCards(getView());
+    } catch (err) {
+      setState(board, "error", "목록을 불러오지 못했습니다(" + err.message + ")");
     }
+  });
+}
+
+// TODO 필수 3: #2의 sortBy와 #3의 getView로 정렬 2가지 이상(검색 결과에도 적용)
+const sortSelect = document.getElementById("sort");
+if (sortSelect) {
+  sortSelect.addEventListener("change", () => {
+    renderCards(getView());
+  });
+}
+
+// TODO 필수 5: #3의 찜(보드 클릭 리스너 하나)을 loadLiked, saveLiked와 영화 id로 옮기고 찜 모두 지우기 버튼
+const clearLikedBtn = document.getElementById("clearLiked");
+if (clearLikedBtn) {
+  clearLikedBtn.addEventListener("click", () => {
+    liked.splice(0, liked.length);
     saveLiked(liked);
-    renderCards(movies);
-    return;
-  }
-  location.href = `detail.html?id=${id}`;
-});
+    renderCards(getView());
+  });
+}
+
+const boardEl = document.getElementById("board");
+if (boardEl) {
+  boardEl.addEventListener("click", (e) => {
+    const card = e.target.closest(".card");
+    if (!card) return;
+    const id = Number(card.getAttribute("data-id"));
+    if (e.target.closest(".like")) {
+      const i = liked.indexOf(id);
+      if (i === -1) {
+        liked.push(id);
+      } else {
+        liked.splice(i, 1);
+      }
+      saveLiked(liked);
+      renderCards(getView());
+      return;
+    }
+    location.href = `detail.html?id=${id}`;
+  });
+}
 
 /* 과제 #3 코드를 재사용할 때, 바꿔야 하는 4 곳(STARTER.md 7절과 같음)
    1. 데이터: movies 대신 data.results.map(toMovie)로 만든 배열
